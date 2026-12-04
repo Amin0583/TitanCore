@@ -1,0 +1,47 @@
+# Reference repos (read-only local clones)
+references/
+
+# Internal planning, architecture, and prompt documents
+ANTIGRAVITY_PROMPTS.md
+SPEC.md
+RULES.md
+ROADMAP.md
+ARCHITECTURE.md
+
+# Build outputs & binaries
+bin/
+dist/
+*.exe
+*.tar.gz
+*.zip
+*.test
+*.out
+coverage.out
+
+# Node / Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+web/*.tsbuildinfo
+
+# Local env, secrets, certificates, and credentials
+.env
+.env.local
+.env.*
+!.env.example
+*.key
+*.pem
+*.crt
+master.key
+credentials
+admin.credentials
+
+# Local dev logs, databases, and editor artifacts
+*.log
+*.db
+*.sqlite
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

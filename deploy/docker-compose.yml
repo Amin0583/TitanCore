@@ -1,0 +1,124 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: titancore-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-titancore}
+      POSTGRES_USER: ${POSTGRES_USER:-titancore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-titancore_dev_change_me}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ../migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-titancore} -d ${POSTGRES_DB:-titancore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - titancore_internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: titancore-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - titancore_internal
+
+  titancore-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    container_name: titancore-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      TITANCORE_ADDR: ":8080"
+      TITANCORE_GRPC_ADDR: ":9443"
+      TITANCORE_DSN: "postgres://${POSTGRES_USER:-titancore}:${POSTGRES_PASSWORD:-titancore_dev_change_me}@postgres:5432/${POSTGRES_DB:-titancore}?sslmode=disable"
+      TITANCORE_REDIS_ADDR: "redis:6379"
+      TITANCORE_MASTER_KEY: "${TITANCORE_MASTER_KEY:-}"
+      TITANCORE_JWT_SECRET: "${TITANCORE_JWT_SECRET:-}"
+      TITANCORE_PORTAL_SECRET: "${TITANCORE_PORTAL_SECRET:-change_me_portal_hmac_32_bytes_secret}"
+      TITANCORE_PANEL_PATH: "${TITANCORE_PANEL_PATH:-/titan-secret}"
+      TITANCORE_PUBLIC_URL: "${TITANCORE_PUBLIC_URL:-http://localhost}"
+      TITANCORE_WEBAUTHN_RPID: "${TITANCORE_WEBAUTHN_RPID:-localhost}"
+      TITANCORE_WEBAUTHN_ORIGINS: "${TITANCORE_WEBAUTHN_ORIGINS:-http://localhost}"
+      TITANCORE_INIT_USER: "${TITANCORE_INIT_USER:-admin}"
+      TITANCORE_INIT_PASS: "${TITANCORE_INIT_PASS:-}"
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "0.0.0.0:9443:9443"
+    volumes:
+      - /etc/titancore:/etc/titancore:ro
+      - backups_data:/var/lib/titancore/backups
+    networks:
+      - titancore_internal
+
+  # Isolated User Subscription Portal: unprivileged nobody (65534), read-only rootfs, ZERO DB access (RULES.md #11)
+  titancore-portal:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.portal
+    container_name: titancore-portal
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - titancore-api
+    environment:
+      TITANCORE_PORTAL_ADDR: ":8090"
+      TITANCORE_MASTER_URL: "http://titancore-api:8080"
+      TITANCORE_PORTAL_SECRET: "${TITANCORE_PORTAL_SECRET:-change_me_portal_hmac_32_bytes_secret}"
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - titancore_internal
+
+  titancore-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    container_name: titancore-web
+    restart: unless-stopped
+    depends_on:
+      - titancore-api
+      - titancore-portal
+    ports:
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ssl_certs:/etc/titancore/ssl:ro
+    networks:
+      - titancore_internal
+
+networks:
+  titancore_internal:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+  backups_data:
+  ssl_certs:

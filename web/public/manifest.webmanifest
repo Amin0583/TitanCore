@@ -1,0 +1,18 @@
+{
+  "name": "TitanCore — TITAN VPN",
+  "short_name": "TitanCore",
+  "description": "Modular Multi-Node Zero-Downtime VPN Control Plane",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#040812",
+  "theme_color": "#00A3FF",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

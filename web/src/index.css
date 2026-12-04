@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-obsidian: #040812;
+  --surface-glass: rgba(10, 19, 38, 0.82);
+  --surface-solid: #0a1326;
+  --surface-elevated: #0f1b36;
+  --border-glass: rgba(0, 163, 255, 0.18);
+  --accent-blue: #00a3ff;
+  --accent-cyan: #00e5ff;
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --shadow-neon: 0 0 22px rgba(0, 163, 255, 0.24);
+}
+
+[data-theme="light"] {
+  --bg-obsidian: #f1f5f9;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --surface-solid: #ffffff;
+  --surface-elevated: #f8fafc;
+  --border-glass: rgba(15, 23, 42, 0.12);
+  --accent-blue: #0284c7;
+  --accent-cyan: #0ea5e9;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --shadow-neon: 0 8px 24px rgba(2, 132, 199, 0.12);
+}
+
+html {
+  background-color: var(--bg-obsidian);
+  color: var(--text-primary);
+  font-family: "Vazirmatn", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+html[dir="ltr"] {
+  font-family: "Inter", "Vazirmatn", system-ui, -apple-system, sans-serif;
+}
+
+.font-mono-tech {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.cyber-dot-mesh {
+  background-color: var(--bg-obsidian);
+  background-image:
+    radial-gradient(rgba(0, 163, 255, 0.16) 1px, transparent 1px),
+    radial-gradient(circle at 18% 15%, rgba(0, 229, 255, 0.08), transparent 40%),
+    radial-gradient(circle at 82% 85%, rgba(0, 163, 255, 0.09), transparent 45%);
+  background-size: 24px 24px, 100% 100%, 100% 100%;
+}
+
+.titan-glass {
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-glass);
+}
+
+.titan-hex-surface {
+  background-color: var(--surface-glass);
+  background-image: linear-gradient(135deg, rgba(0, 163, 255, 0.04) 25%, transparent 25%),
+    linear-gradient(225deg, rgba(0, 229, 255, 0.03) 25%, transparent 25%);
+  background-size: 28px 28px;
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-glass);
+}
+
+.neon-glow {
+  box-shadow: var(--shadow-neon);
+}
