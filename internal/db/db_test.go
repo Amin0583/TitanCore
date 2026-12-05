@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,5 +115,36 @@ func TestMemoryStoreTenantIsolationAndCRUD(t *testing.T) {
 	}
 	if err := s.RevokeAPIKey(ctx, k1.ID, &a2.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for cross-tenant API key revoke, got %v", err)
+	}
+}
+
+func TestFileBackedStorePersistence(t *testing.T) {
+	ctx := context.Background()
+	stateFile := filepath.Join(t.TempDir(), "state.gob")
+	s1, err := NewFileBackedStore(stateFile)
+	if err != nil {
+		t.Fatalf("NewFileBackedStore open1: %v", err)
+	}
+	if s1.Mode() != "file" {
+		t.Fatalf("expected file mode, got %s", s1.Mode())
+	}
+	role := &Role{Name: "Super Admin", Permissions: []string{"menu.users"}}
+	_ = s1.CreateRole(ctx, role)
+	adm := &Admin{Username: "persist_admin", PasswordHash: "argon2id_secret_hash", RoleID: role.ID, IsSuper: true, IsActive: true}
+	if err := s1.CreateAdmin(ctx, adm); err != nil {
+		t.Fatalf("CreateAdmin: %v", err)
+	}
+	if err := s1.Close(); err != nil {
+		t.Fatalf("Close1: %v", err)
+	}
+
+	s2, err := NewFileBackedStore(stateFile)
+	if err != nil {
+		t.Fatalf("NewFileBackedStore open2: %v", err)
+	}
+	defer s2.Close()
+	gotAdm, err := s2.GetAdminByUsername(ctx, "persist_admin")
+	if err != nil || gotAdm.PasswordHash != "argon2id_secret_hash" {
+		t.Fatalf("expected persisted admin + json:\"-\" PasswordHash, got %+v err=%v", gotAdm, err)
 	}
 }

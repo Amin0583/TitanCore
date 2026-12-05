@@ -113,6 +113,39 @@ func (s *Service) CreateUser(ctx context.Context, actor *db.Admin, in UserInput)
 	if in.ConnLimit <= 0 {
 		in.ConnLimit = 1
 	}
+	if in.QuotaGB < 0 {
+		in.QuotaGB = 0
+	}
+	if in.DailyQuotaGB < 0 {
+		in.DailyQuotaGB = 0
+	}
+	if in.DurationDays < 0 {
+		in.DurationDays = 0
+	}
+	if in.FUPGB < 0 {
+		in.FUPGB = 0
+	}
+	if strings.TrimSpace(in.ResetCycle) == "" {
+		in.ResetCycle = "none"
+	}
+
+	// Default to primary/local node when no explicit bindings are passed (3X-UI style single/default server behavior).
+	if len(in.Bindings) == 0 {
+		if allNodes, err := s.store.ListNodes(ctx); err == nil && len(allNodes) > 0 {
+			picked := allNodes[0]
+			for _, n := range allNodes {
+				if n.IsLocal || n.Status == "online" {
+					picked = n
+					break
+				}
+			}
+			in.Bindings = []BindingInput{{
+				NodeID:    picked.ID,
+				IsPrimary: true,
+				Protocols: []string{"wg", "awg", "openvpn"},
+			}}
+		}
+	}
 
 	perms := s.auth.EffectivePermissions(ctx, actor)
 	if !actor.IsSuper {

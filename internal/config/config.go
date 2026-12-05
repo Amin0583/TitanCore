@@ -11,18 +11,22 @@ type Config struct {
 	Addr             string
 	GRPCAddr         string
 	DevInMemory      bool
-	PostgresDSN     string
-	RedisAddr       string
-	RedisPass       string
-	MasterKeyRaw    string
-	JWTSecret       string
-	PortalSecret    string
-	PanelPath       string
-	PublicURL       string
-	WebAuthnRPID    string
-	WebAuthnOrigins []string
-	InitUser        string
-	InitPass        string
+	StateFile        string
+	WebDir           string
+	PortalURL        string
+	HostIP           string
+	PostgresDSN      string
+	RedisAddr        string
+	RedisPass        string
+	MasterKeyRaw     string
+	JWTSecret        string
+	PortalSecret     string
+	PanelPath        string
+	PublicURL        string
+	WebAuthnRPID     string
+	WebAuthnOrigins  []string
+	InitUser         string
+	InitPass         string
 	BruteMaxAttempts int
 	BruteLockMinutes int
 }
@@ -42,6 +46,10 @@ func Load() Config {
 		Addr:             getEnv("TITANCORE_ADDR", ":8080"),
 		GRPCAddr:         getEnv("TITANCORE_GRPC_ADDR", ":9443"),
 		DevInMemory:      getBool("TITANCORE_DEV_INMEMORY", false),
+		StateFile:        strings.TrimSpace(os.Getenv("TITANCORE_STATE_FILE")),
+		WebDir:           strings.TrimSpace(os.Getenv("TITANCORE_WEB_DIR")),
+		PortalURL:        strings.TrimRight(strings.TrimSpace(os.Getenv("TITANCORE_PORTAL_URL")), "/"),
+		HostIP:           strings.TrimSpace(os.Getenv("TITANCORE_HOST_IP")),
 		PostgresDSN:      strings.TrimSpace(os.Getenv("TITANCORE_DSN")),
 		RedisAddr:        strings.TrimSpace(os.Getenv("TITANCORE_REDIS_ADDR")),
 		RedisPass:        os.Getenv("TITANCORE_REDIS_PASS"),

@@ -222,6 +222,7 @@ func (a *AgentServer) ApplyKernelProfile(ctx context.Context, req *agentpb.Kerne
 }
 
 func (a *AgentServer) BackupKeys(_ context.Context, _ *agentpb.BackupKeysRequest) (*agentpb.BackupKeysResponse, error) {
+	a.EnsureKeysInitialized()
 	a.mu.RLock()
 	bundle := a.keys
 	a.mu.RUnlock()
@@ -230,6 +231,26 @@ func (a *AgentServer) BackupKeys(_ context.Context, _ *agentpb.BackupKeysRequest
 		return &agentpb.BackupKeysResponse{OK: false}, err
 	}
 	return &agentpb.BackupKeysResponse{OK: true, KeysBundleJSON: raw}, nil
+}
+
+// EnsureKeysInitialized populates WG/AWG Curve25519 server keypairs and OpenVPN PKI material if missing.
+func (a *AgentServer) EnsureKeysInitialized() {
+	a.mu.Lock()
+	if a.keys.WGPrivateKey == "" {
+		if priv, pub, err := protocols.GenerateWGKeyPair(); err == nil {
+			a.keys.WGPrivateKey = priv
+			a.keys.WGPublicKey = pub
+		}
+	}
+	if a.keys.AWGPrivateKey == "" {
+		if priv, pub, err := protocols.GenerateWGKeyPair(); err == nil {
+			a.keys.AWGPrivateKey = priv
+			a.keys.AWGPublicKey = pub
+		}
+	}
+	a.mu.Unlock()
+	var steps []string
+	a.ensureOVPNPKI(&steps)
 }
 
 func (a *AgentServer) RestoreKeys(ctx context.Context, req *agentpb.RestoreKeysRequest) (*agentpb.RestoreKeysResponse, error) {

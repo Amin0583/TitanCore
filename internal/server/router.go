@@ -2,6 +2,11 @@ package server
 
 import (
 	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -22,6 +27,12 @@ import (
 	"github.com/titancore/titancore/internal/webhooks"
 )
 
+// Options configures optional standalone UI serving and /sub proxy on titancore-api.
+type Options struct {
+	WebDir    string
+	PortalURL string
+}
+
 // Server wires all HTTP routes and middlewares.
 type Server struct {
 	store        db.Store
@@ -41,12 +52,35 @@ type Server struct {
 	updater      *backup.UpdaterService
 	audit        *audit.Logger
 	portalSecret []byte
+	webDir       string
+	portalProxy  http.Handler
 }
 
 // New constructs a configured HTTP handler for titancore-api.
 func New(store db.Store, cacheStore cache.Store, authSvc *auth.Service, rbacSvc *rbac.Service, nodesSvc *nodes.Service, routingSvc *routing.Service, tunnelsSvc *tunnels.Service, usersSvc *users.Service, walletSvc *wallet.Service, monSvc *monitoring.Service, sslSvc *ssl.Service, tgSvc *telegram.Service, whSvc *webhooks.Service, bakSvc *backup.Service, upSvc *backup.UpdaterService, auditLog *audit.Logger, portalSecret []byte) http.Handler {
+	return NewWithOptions(store, cacheStore, authSvc, rbacSvc, nodesSvc, routingSvc, tunnelsSvc, usersSvc, walletSvc, monSvc, sslSvc, tgSvc, whSvc, bakSvc, upSvc, auditLog, portalSecret, Options{})
+}
+
+// NewWithOptions constructs titancore-api with optional standalone Web UI hosting and /sub reverse proxy.
+func NewWithOptions(store db.Store, cacheStore cache.Store, authSvc *auth.Service, rbacSvc *rbac.Service, nodesSvc *nodes.Service, routingSvc *routing.Service, tunnelsSvc *tunnels.Service, usersSvc *users.Service, walletSvc *wallet.Service, monSvc *monitoring.Service, sslSvc *ssl.Service, tgSvc *telegram.Service, whSvc *webhooks.Service, bakSvc *backup.Service, upSvc *backup.UpdaterService, auditLog *audit.Logger, portalSecret []byte, opts Options) http.Handler {
 	if len(portalSecret) == 0 && authSvc != nil {
 		portalSecret = authSvc.MasterKey()
+	}
+	var portalProxy http.Handler
+	if strings.TrimSpace(opts.PortalURL) != "" {
+		if target, err := url.Parse(opts.PortalURL); err == nil {
+			rp := httputil.NewSingleHostReverseProxy(target)
+			origDir := rp.Director
+			rp.Director = func(req *http.Request) {
+				origHost := req.Host
+				origDir(req)
+				req.Host = origHost
+				if ip := clientIP(req); ip != "" {
+					req.Header.Set("X-Real-IP", ip)
+				}
+			}
+			portalProxy = rp
+		}
 	}
 	s := &Server{
 		store:        store,
@@ -66,6 +100,8 @@ func New(store db.Store, cacheStore cache.Store, authSvc *auth.Service, rbacSvc 
 		updater:      upSvc,
 		audit:        auditLog,
 		portalSecret: portalSecret,
+		webDir:       strings.TrimSpace(opts.WebDir),
+		portalProxy:  portalProxy,
 	}
 
 	r := chi.NewRouter()
@@ -272,5 +308,37 @@ func New(store db.Store, cacheStore cache.Store, authSvc *auth.Service, rbacSvc 
 		})
 	})
 
+	if s.portalProxy != nil {
+		r.Handle("/sub/*", s.portalProxy)
+	}
+	if s.webDir != "" {
+		r.NotFound(s.serveWebSPA)
+	}
+
 	return r
+}
+
+func (s *Server) serveWebSPA(w http.ResponseWriter, r *http.Request) {
+	if s.webDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	cleanRel := strings.TrimPrefix(filepath.Clean("/"+r.URL.Path), string(filepath.Separator))
+	if cleanRel != "" && cleanRel != "." {
+		candidate := filepath.Join(s.webDir, cleanRel)
+		if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+			http.ServeFile(w, r, candidate)
+			return
+		}
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/internal/") {
+		http.NotFound(w, r)
+		return
+	}
+	indexPath := filepath.Join(s.webDir, "index.html")
+	if _, err := os.Stat(indexPath); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, indexPath)
 }

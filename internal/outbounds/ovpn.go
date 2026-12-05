@@ -44,7 +44,7 @@ var dangerousOVPNDirectives = map[string]bool{
 	"chroot":                true,
 }
 
-var validRemoteRe = regexp.MustCompile(`^[a-zA-Z0-9._:-]+(\s+\d{1,5}(\s+(udp|tcp|udp4|tcp4|udp6|tcp6))?)?$`)
+var validRemoteRe = regexp.MustCompile(`(?i)^[a-z0-9._:-]+(\s+\d{1,5}(\s+(udp|tcp|udp4|tcp4|udp6|tcp6))?)?$`)
 
 // OVPNOutboundConfig holds sanitized OpenVPN client outbound details.
 type OVPNOutboundConfig struct {
@@ -97,6 +97,15 @@ func SanitizeAndRewriteOVPN(raw, idShort string, hasAuth bool) (OVPNOutboundConf
 		if inBlock {
 			kept = append(kept, line)
 			continue
+		}
+
+		if !inBlock {
+			if idx := strings.IndexAny(trimmed, "#;"); idx >= 0 {
+				trimmed = strings.TrimSpace(trimmed[:idx])
+				if trimmed == "" {
+					continue
+				}
+			}
 		}
 
 		fields := strings.Fields(trimmed)

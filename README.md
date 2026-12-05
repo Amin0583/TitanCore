@@ -12,13 +12,13 @@ Run as `root` (or via `sudo`) on a clean **Ubuntu 22.04+/Debian 12+** server:
 bash <(curl -Ls https://raw.githubusercontent.com/Amin0583/TitanCore/main/install.sh)
 ```
 
-The installer automatically:
+The installer runs in **fast native `systemd` mode** (zero container builds, zero `go mod download` / `apk` / `npm` timeouts on VPS):
 - Verifies root privileges and Debian/Ubuntu compatibility.
-- Installs missing prerequisites (`curl`, `git`, `docker`, `docker compose` plugin, `wireguard-tools`, `openvpn`, `iproute2`, `iptables`, `jq`).
-- Clones [`Amin0583/TitanCore`](https://github.com/Amin0583/TitanCore) into `/opt/titancore` and fetches prebuilt Linux `amd64`/`arm64` binaries from GitHub Releases when available.
+- Installs only missing minimal host tools (`curl`, `openssl`, `tar`, `iproute2`, `iptables`) and skips heavy container/image builds.
+- Downloads prebuilt Linux `amd64`/`arm64` binaries (`titancore-api`, `titancore-portal`, `titancore-agent`, `titancore`) and bundled web UI assets from [`Amin0583/TitanCore` Releases](https://github.com/Amin0583/TitanCore/releases) (pass `--docker` if you prefer Docker Compose mode).
+- Auto-provisions `Master-Node` with default direct server egress (no outbound/tunnel required to start) and persistent state storage (`/var/lib/titancore/state.gob`).
 - Generates strong random encryption keys, JWT/HMAC secrets, secret admin URL path, and random Super Admin credentials in `/etc/titancore/` (`chmod 600`).
-- Starts PostgreSQL, Redis, `titancore-api`, isolated `titancore-portal`, and Nginx via Docker Compose.
-- Installs the global `/usr/local/bin/titancore` management CLI and prints your login URL, secret path, and credentials.
+- Starts `titancore-api` and isolated `titancore-portal` via `systemd`, installs the global `/usr/local/bin/titancore` CLI, and prints your login URL, secret path, and credentials.
 
 ---
 

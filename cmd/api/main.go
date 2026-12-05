@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -42,15 +43,26 @@ func main() {
 	cfg := config.Load()
 
 	var store db.Store
-	if cfg.DevInMemory || cfg.PostgresDSN == "" {
+	switch {
+	case cfg.DevInMemory:
 		log.Println("[titancore-api] Using in-memory database store (dev/no-Docker mode)")
 		store = db.NewMemoryStore()
-	} else {
+	case cfg.PostgresDSN != "":
 		pg, err := db.NewPostgresStore(ctx, cfg.PostgresDSN)
 		if err != nil {
 			log.Fatalf("postgres init failed: %v", err)
 		}
 		store = pg
+	case cfg.StateFile != "":
+		fs, err := db.NewFileBackedStore(cfg.StateFile)
+		if err != nil {
+			log.Fatalf("file state store init failed (%s): %v", cfg.StateFile, err)
+		}
+		log.Printf("[titancore-api] Using persistent local file store (%s)", cfg.StateFile)
+		store = fs
+	default:
+		log.Println("[titancore-api] Using in-memory database store (dev/no-Docker mode)")
+		store = db.NewMemoryStore()
 	}
 	defer func() { _ = store.Close() }()
 
@@ -94,6 +106,15 @@ func main() {
 	defer hub.Stop()
 
 	nodesSvc := nodes.NewService(store, hub, ca, authSvc.MasterKey())
+	hostHint := cfg.HostIP
+	if hostHint == "" && cfg.PublicURL != "" {
+		if u, err := url.Parse(cfg.PublicURL); err == nil && u.Hostname() != "" {
+			hostHint = u.Hostname()
+		}
+	}
+	if _, err := nodesSvc.EnsureDefaultLocalNode(ctx, hostHint); err != nil {
+		log.Printf("[titancore-api] default local node init warning: %v", err)
+	}
 	routingSvc := routing.NewService(store, hub, authSvc.MasterKey())
 	_ = routingSvc.SeedDefaultAddressLists(ctx)
 	tunnelsSvc := tunnels.NewService(store, hub)
@@ -119,7 +140,10 @@ func main() {
 	if cfg.PortalSecret != "" {
 		portalSecret = []byte(cfg.PortalSecret)
 	}
-	handler := server.New(store, cacheStore, authSvc, rbacSvc, nodesSvc, routingSvc, tunnelsSvc, usersSvc, walletSvc, monSvc, sslSvc, tgSvc, whSvc, bakSvc, upSvc, auditLog, portalSecret)
+	handler := server.NewWithOptions(store, cacheStore, authSvc, rbacSvc, nodesSvc, routingSvc, tunnelsSvc, usersSvc, walletSvc, monSvc, sslSvc, tgSvc, whSvc, bakSvc, upSvc, auditLog, portalSecret, server.Options{
+		WebDir:    cfg.WebDir,
+		PortalURL: cfg.PortalURL,
+	})
 
 	// Background Netwatch evaluator (30s) + SSL Auto-Renewal worker (6h)
 	go func() {

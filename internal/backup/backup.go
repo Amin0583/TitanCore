@@ -401,7 +401,13 @@ func (defaultUpdateRunner) RunUpdate(ctx context.Context, channel string) (strin
 	steps = append(steps, fmt.Sprintf("[updater] source=https://github.com/%s channel=%s target=%s", DefaultGitHubRepo, channel, target))
 
 	if runtime.GOOS == "linux" {
-		if _, err := os.Stat("/opt/titancore/deploy/docker-compose.yml"); err == nil {
+		if _, err := os.Stat("/etc/systemd/system/titancore-api.service"); err == nil {
+			if out, err := exec.CommandContext(ctx, "/usr/local/bin/titancore", "update", channel).CombinedOutput(); err == nil {
+				steps = append(steps, strings.TrimSpace(string(out)))
+			} else {
+				steps = append(steps, fmt.Sprintf("[updater] systemd binary update skipped/failed: %v", err))
+			}
+		} else if _, err := os.Stat("/opt/titancore/deploy/docker-compose.yml"); err == nil {
 			_ = exec.CommandContext(ctx, "git", "-C", "/opt/titancore", "remote", "set-url", "origin", GitHubRepoURL).Run()
 			_ = exec.CommandContext(ctx, "git", "-C", "/opt/titancore", "fetch", "--all", "--tags", "--prune").Run()
 			if out, err := exec.CommandContext(ctx, "docker", "compose", "-f", "/opt/titancore/deploy/docker-compose.yml",

@@ -41,6 +41,7 @@ export function VisualRoutingMap({ data, lang = 'fa', onQuickAddRule }: VisualRo
         border: `1px solid ${borderColor}`,
         borderRadius: '12px',
         fontSize: '11px',
+        fontFamily: '"Vazirmatn", "Inter", system-ui, sans-serif',
         padding: '8px 12px',
         boxShadow: `0 0 14px ${borderColor}25`,
       },
@@ -54,7 +55,7 @@ export function VisualRoutingMap({ data, lang = 'fa', onQuickAddRule }: VisualRo
     label: e.label,
     animated: e.animated,
     style: { stroke: '#00A3FF', strokeWidth: 1.5 },
-    labelStyle: { fill: '#94A3B8', fontSize: 10 },
+    labelStyle: { fill: '#94A3B8', fontSize: 10, fontFamily: '"Vazirmatn", "Inter", sans-serif' },
   }));
 
   const selKind = selected?.data?.kind as string | undefined;

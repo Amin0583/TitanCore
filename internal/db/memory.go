@@ -44,6 +44,11 @@ type MemoryStore struct {
 	domainsSSL    map[uuid.UUID]DomainSSL
 	webhooks      map[uuid.UUID]WebhookEndpoint
 	updaterRuns   []UpdaterRun
+
+	statePath   string
+	lastDigest  [32]byte
+	stopPersist chan struct{}
+	persistWG   sync.WaitGroup
 }
 
 // NewMemoryStore initializes an empty MemoryStore.
@@ -73,8 +78,23 @@ func NewMemoryStore() *MemoryStore {
 	}
 }
 
-func (m *MemoryStore) Mode() string { return "memory" }
-func (m *MemoryStore) Close() error { return nil }
+func (m *MemoryStore) Mode() string {
+	if m.statePath != "" {
+		return "file"
+	}
+	return "memory"
+}
+
+func (m *MemoryStore) Close() error {
+	if m.statePath == "" {
+		return nil
+	}
+	if m.stopPersist != nil {
+		close(m.stopPersist)
+		m.persistWG.Wait()
+	}
+	return m.FlushState()
+}
 
 func (m *MemoryStore) CreateRole(_ context.Context, role *Role) error {
 	m.mu.Lock()

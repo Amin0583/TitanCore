@@ -200,3 +200,45 @@ func TestSpilloverRollbackAndResellerCascade(t *testing.T) {
 		t.Fatalf("expected quota rolled back to 5 GiB, got %d", rolledBack.QuotaBytes)
 	}
 }
+
+func TestDefaultMasterNodeAndZeroBindingUserCreate(t *testing.T) {
+	ctx := context.Background()
+	ds := db.NewMemoryStore()
+	defer ds.Close()
+	cs := cache.NewMemoryStore()
+
+	authSvc, _ := auth.NewService(ctx, ds, cs, config.Config{InitUser: "super", InitPass: "SuperPass!2026"})
+	_ = authSvc.Bootstrap(ctx)
+	super, _ := ds.GetAdminByUsername(ctx, "super")
+
+	localAgent := nodes.NewAgentServer("local", t.TempDir(), nil)
+	ca, _ := nodes.LoadOrCreateCA(ctx, ds, authSvc.MasterKey())
+	hub, _ := nodes.NewHub(ds, ca, localAgent)
+	nodesSvc := nodes.NewService(ds, hub, ca, authSvc.MasterKey())
+
+	defNode, err := nodesSvc.EnsureDefaultLocalNode(ctx, "203.0.113.5")
+	if err != nil {
+		t.Fatalf("EnsureDefaultLocalNode failed: %v", err)
+	}
+	if !defNode.IsLocal || defNode.EncryptedKeysBackup == "" || defNode.Status != "online" {
+		t.Fatalf("expected online Master-Node with initialized key backup, got %+v", defNode)
+	}
+	rt, err := ds.GetNodeRoute(ctx, defNode.ID)
+	if err != nil || rt.ExitType != "direct" {
+		t.Fatalf("expected default direct server egress route, got %+v err=%v", rt, err)
+	}
+
+	svc := NewService(ds, hub, authSvc, authSvc.MasterKey())
+	// Create user with ZERO explicit bindings passed -> auto-binds Master-Node and generates SubToken
+	u, err := svc.CreateUser(ctx, super, UserInput{
+		Username:     "zero_bind_user",
+		QuotaGB:      10,
+		DurationDays: 30,
+	})
+	if err != nil {
+		t.Fatalf("CreateUser without explicit bindings failed: %v", err)
+	}
+	if u.SubToken == "" || len(u.Bindings) != 1 || u.Bindings[0].NodeID != defNode.ID {
+		t.Fatalf("expected sub_token + default Master-Node binding, got %+v", u)
+	}
+}

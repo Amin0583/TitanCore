@@ -3,7 +3,9 @@ import {
   Activity,
   BarChart3,
   CheckSquare,
+  Copy,
   Edit3,
+  ExternalLink,
   Laptop,
   Plus,
   Power,
@@ -16,6 +18,7 @@ import {
 import {
   apiRequest,
   NodeRecord,
+  OutboundRecord,
   UsageSampleRecord,
   UserDeviceRecord,
   UserRecord,
@@ -37,9 +40,11 @@ export function UsersPage({ lang }: { lang: Lang }) {
   const t = translations[lang];
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [nodes, setNodes] = useState<NodeRecord[]>([]);
+  const [outbounds, setOutbounds] = useState<OutboundRecord[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [createdSubUrl, setCreatedSubUrl] = useState('');
 
   // Create / Edit User modal
   const [showModal, setShowModal] = useState(false);
@@ -61,6 +66,7 @@ export function UsersPage({ lang }: { lang: Lang }) {
     domestic_free_enabled: false,
     auto_spillover: true,
     schedule_enabled: false,
+    selected_outbound_id: '',
     note: '',
   });
   const [matrix, setMatrix] = useState<Record<string, { enabled: boolean; primary: boolean; protocols: string[] }>>({});
@@ -83,7 +89,13 @@ export function UsersPage({ lang }: { lang: Lang }) {
         apiRequest<{ items: NodeRecord[] }>('/api/v1/nodes'),
       ]);
       setUsers(uRes.items || []);
-      setNodes(nRes.items || []);
+      const nodeList = nRes.items || [];
+      setNodes(nodeList);
+      if (nodeList.length > 0) {
+        apiRequest<{ items: OutboundRecord[] }>(`/api/v1/nodes/${nodeList[0].id}/outbounds`)
+          .then((obRes) => setOutbounds(obRes.items || []))
+          .catch(() => {});
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Load users failed');
     }
@@ -112,6 +124,7 @@ export function UsersPage({ lang }: { lang: Lang }) {
       domestic_free_enabled: false,
       auto_spillover: true,
       schedule_enabled: false,
+      selected_outbound_id: '',
       note: '',
     });
     const initMatrix: typeof matrix = {};
@@ -141,6 +154,7 @@ export function UsersPage({ lang }: { lang: Lang }) {
       domestic_free_enabled: u.domestic_free_enabled,
       auto_spillover: true,
       schedule_enabled: u.schedule?.enabled || false,
+      selected_outbound_id: u.selected_outbound_id || '',
       note: u.note || '',
     });
     const initMatrix: typeof matrix = {};
@@ -166,15 +180,16 @@ export function UsersPage({ lang }: { lang: Lang }) {
 
     const payload = {
       ...form,
-      quota_gb: Number(form.quota_gb),
-      daily_quota_gb: Number(form.daily_quota_gb),
-      duration_days: Number(form.duration_days),
-      conn_limit: Number(form.conn_limit),
-      speed_limit_mbps: Number(form.speed_limit_mbps),
-      burst_limit_mbps: Number(form.burst_limit_mbps),
-      burst_time_sec: Number(form.burst_time_sec),
-      fup_gb: Number(form.fup_gb),
-      fup_speed_mbps: Number(form.fup_speed_mbps),
+      quota_gb: Number(form.quota_gb) || 0,
+      daily_quota_gb: Number(form.daily_quota_gb) || 0,
+      duration_days: Number(form.duration_days) || 0,
+      conn_limit: Math.max(1, Number(form.conn_limit) || 1),
+      speed_limit_mbps: Number(form.speed_limit_mbps) || 0,
+      burst_limit_mbps: Number(form.burst_limit_mbps) || 0,
+      burst_time_sec: Number(form.burst_time_sec) || 0,
+      fup_gb: Number(form.fup_gb) || 0,
+      fup_speed_mbps: Number(form.fup_speed_mbps) || 0,
+      selected_outbound_id: form.selected_outbound_id ? form.selected_outbound_id : undefined,
       schedule: { enabled: form.schedule_enabled, days: schedDays },
       bindings,
     };
@@ -182,10 +197,12 @@ export function UsersPage({ lang }: { lang: Lang }) {
     try {
       if (editingUser) {
         await apiRequest(`/api/v1/users/${editingUser.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-        setMsg(`Updated ${editingUser.username}.`);
+        setMsg(lang === 'fa' ? `کاربر ${editingUser.username} به‌روزرسانی شد.` : `Updated ${editingUser.username}.`);
       } else {
-        await apiRequest('/api/v1/users', { method: 'POST', body: JSON.stringify(payload) });
-        setMsg(`Created ${form.username}.`);
+        const created = await apiRequest<UserRecord>('/api/v1/users', { method: 'POST', body: JSON.stringify(payload) });
+        const subUrl = `${window.location.origin}/sub/${created.sub_token}`;
+        setCreatedSubUrl(subUrl);
+        setMsg(lang === 'fa' ? `کاربر ${created.username} با موفقیت ساخته شد.` : `Created ${created.username}.`);
       }
       setShowModal(false);
       await loadAll();
@@ -251,6 +268,31 @@ export function UsersPage({ lang }: { lang: Lang }) {
       </div>
 
       {msg && <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-300">{msg}</div>}
+      {createdSubUrl && (
+        <div className="rounded-xl border border-[var(--accent-cyan)]/40 bg-[#00A3FF]/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="space-y-1 min-w-0">
+            <div className="font-semibold text-[var(--accent-cyan)]">{t.usersSubCreatedTitle}</div>
+            <div dir="ltr" className="font-mono-tech text-[11px] truncate">{createdSubUrl}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigator.clipboard?.writeText(createdSubUrl)}
+              className="flex items-center gap-1 rounded-lg bg-[#00A3FF]/20 border border-[#00A3FF]/40 px-2.5 py-1.5 text-[var(--accent-cyan)]"
+            >
+              <Copy className="h-3.5 w-3.5" /> {t.usersCopySubTip}
+            </button>
+            <a
+              href={createdSubUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 rounded-lg border border-[var(--border-glass)] px-2.5 py-1.5 hover:border-[var(--accent-cyan)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" /> {t.usersOpenPortalTip}
+            </a>
+          </div>
+        </div>
+      )}
       {err && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300">{err}</div>}
 
       <div className="titan-glass overflow-x-auto rounded-2xl">
@@ -279,7 +321,30 @@ export function UsersPage({ lang }: { lang: Lang }) {
                   </td>
                   <td className="p-3">
                     <div className="font-mono-tech font-semibold">{u.username}</div>
-                    <div className="font-mono-tech text-[10px] text-[var(--text-secondary)]">sub:{u.sub_token.slice(0, 10)}...</div>
+                    <div className="flex items-center gap-1.5 font-mono-tech text-[10px] text-[var(--text-secondary)]">
+                      <span>/sub/{u.sub_token.slice(0, 10)}...</span>
+                      <button
+                        type="button"
+                        title={t.usersCopySubTip}
+                        onClick={() => {
+                          const url = `${window.location.origin}/sub/${u.sub_token}`;
+                          navigator.clipboard?.writeText(url);
+                          setMsg(lang === 'fa' ? `لینک اشتراک ${u.username} کپی شد.` : `Copied sub link for ${u.username}.`);
+                        }}
+                        className="text-[var(--accent-cyan)] hover:underline"
+                      >
+                        <Copy className="h-3 w-3 inline" />
+                      </button>
+                      <a
+                        title={t.usersOpenPortalTip}
+                        href={`/sub/${u.sub_token}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[var(--accent-blue)] hover:text-[var(--accent-cyan)]"
+                      >
+                        <ExternalLink className="h-3 w-3 inline" />
+                      </a>
+                    </div>
                   </td>
                   <td className="p-3">
                     <div className="flex items-center gap-2">
@@ -301,8 +366,10 @@ export function UsersPage({ lang }: { lang: Lang }) {
                       <button
                         title={t.usersTipToggleStatus}
                         onClick={async () => {
-                          await apiRequest(`/api/v1/users/${u.id}/status`, { method: 'POST', body: JSON.stringify({ enabled: u.status !== 'active' }) });
-                          await loadAll();
+                          try {
+                            await apiRequest(`/api/v1/users/${u.id}/status`, { method: 'POST', body: JSON.stringify({ enabled: u.status !== 'active' }) });
+                            await loadAll();
+                          } catch (e) { setErr(e instanceof Error ? e.message : 'Status update failed'); }
                         }}
                         className="p-1 hover:text-amber-300"
                       >
@@ -311,9 +378,11 @@ export function UsersPage({ lang }: { lang: Lang }) {
                       <button
                         title={t.usersTipRevoke}
                         onClick={async () => {
-                          await apiRequest(`/api/v1/users/${u.id}/revoke`, { method: 'POST' });
-                          setMsg(lang === 'fa' ? `کلیدها و لینک اشتراک ${u.username} ابطال و بازتولید شد.` : `Revoked & regenerated keys/sub for ${u.username}`);
-                          await loadAll();
+                          try {
+                            await apiRequest(`/api/v1/users/${u.id}/revoke`, { method: 'POST' });
+                            setMsg(lang === 'fa' ? `کلیدها و لینک اشتراک ${u.username} ابطال و بازتولید شد.` : `Revoked & regenerated keys/sub for ${u.username}`);
+                            await loadAll();
+                          } catch (e) { setErr(e instanceof Error ? e.message : 'Revoke failed'); }
                         }}
                         className="p-1 hover:text-amber-300"
                       >
@@ -322,8 +391,10 @@ export function UsersPage({ lang }: { lang: Lang }) {
                       <button
                         title={t.usersTipResetUsage}
                         onClick={async () => {
-                          await apiRequest(`/api/v1/users/${u.id}/reset-usage`, { method: 'POST' });
-                          await loadAll();
+                          try {
+                            await apiRequest(`/api/v1/users/${u.id}/reset-usage`, { method: 'POST' });
+                            await loadAll();
+                          } catch (e) { setErr(e instanceof Error ? e.message : 'Reset usage failed'); }
                         }}
                         className="p-1 hover:text-emerald-300"
                       >
@@ -332,8 +403,10 @@ export function UsersPage({ lang }: { lang: Lang }) {
                       <button
                         title={t.delete}
                         onClick={async () => {
-                          await apiRequest(`/api/v1/users/${u.id}`, { method: 'DELETE' });
-                          await loadAll();
+                          try {
+                            await apiRequest(`/api/v1/users/${u.id}`, { method: 'DELETE' });
+                            await loadAll();
+                          } catch (e) { setErr(e instanceof Error ? e.message : 'Delete user failed'); }
                         }}
                         className="p-1 text-rose-400"
                       >
@@ -366,8 +439,21 @@ export function UsersPage({ lang }: { lang: Lang }) {
               <label>{t.usersBurstCeilLabel}<input type="number" value={form.burst_limit_mbps} onChange={(e) => setForm({ ...form, burst_limit_mbps: +e.target.value })} dir="ltr" className="mt-1 w-full font-mono-tech rounded-xl border border-[var(--border-glass)] bg-[var(--bg-obsidian)]/60 px-3 py-1.5" /></label>
               <label>{t.usersBurstTimeLabel}<input type="number" value={form.burst_time_sec} onChange={(e) => setForm({ ...form, burst_time_sec: +e.target.value })} dir="ltr" className="mt-1 w-full font-mono-tech rounded-xl border border-[var(--border-glass)] bg-[var(--bg-obsidian)]/60 px-3 py-1.5" /></label>
             </div>
-            <div>
+            <div className="grid gap-3 md:grid-cols-2">
               <input placeholder={t.usersDownloadPassPh} value={form.download_password} onChange={(e) => setForm({ ...form, download_password: e.target.value })} dir="ltr" className="w-full font-mono-tech rounded-xl border border-[var(--border-glass)] bg-[var(--bg-obsidian)]/60 px-3 py-1.5" />
+              <label className="flex items-center gap-2">
+                <span className="text-[var(--text-secondary)] shrink-0">{t.usersOutboundLabel}:</span>
+                <select
+                  value={form.selected_outbound_id}
+                  onChange={(e) => setForm({ ...form, selected_outbound_id: e.target.value })}
+                  className="flex-1 rounded-xl border border-[var(--border-glass)] bg-[var(--bg-obsidian)]/80 px-2.5 py-1.5"
+                >
+                  <option value="">{t.usersOutboundDirect}</option>
+                  {outbounds.map((ob) => (
+                    <option key={ob.id} value={ob.id}>{ob.name} ({ob.type})</option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             <div className="flex flex-wrap gap-4 pt-1">

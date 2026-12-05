@@ -519,6 +519,12 @@ export const en = {
   secSecretLabel: 'Secret:',
   secSixDigitPh: '6-digit code',
   secKeyNamePh: 'Key Name (e.g. Sales Bot)',
+  usersOutboundLabel: 'Default Outbound / Egress',
+  usersOutboundDirect: 'Default (Server Direct Egress)',
+  usersCopySubTip: 'Copy Subscription Link',
+  usersOpenPortalTip: 'Open User Subscription Portal',
+  usersSubCreatedTitle: 'User created — Subscription Link Ready:',
+  rtUploadConfigFileBtn: 'Load .ovpn / .conf File',
 } as const;
 
 export type TranslationKeys = { [K in keyof typeof en]: string };

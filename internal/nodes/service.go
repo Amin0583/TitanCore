@@ -369,3 +369,76 @@ func (s *Service) SafeDeleteNode(ctx context.Context, nodeID uuid.UUID, migrateT
 	}
 	return migrated, nil
 }
+
+// EnsureDefaultLocalNode guarantees at least one online local Master node with initialized protocol keys
+// and default direct-egress routing exists on first startup so user/outbound creation works immediately.
+func (s *Service) EnsureDefaultLocalNode(ctx context.Context, hostHint string) (*db.Node, error) {
+	existing, err := s.store.ListNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) > 0 {
+		return &existing[0], nil
+	}
+
+	host := strings.TrimSpace(hostHint)
+	if host == "" || strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+
+	id := uuid.New()
+	certPEM, _, err := s.ca.IssueCert("node-"+id.String(), []string{host, "127.0.0.1", "localhost"})
+	if err != nil {
+		return nil, err
+	}
+
+	wgCfg := protocols.DefaultWGConfig()
+	awgCfg := protocols.DefaultAWGConfig()
+	ovpnCfg := protocols.DefaultOVPNConfig()
+	wgJSON, _ := json.Marshal(wgCfg)
+	awgJSON, _ := json.Marshal(awgCfg)
+	ovpnJSON, _ := json.Marshal(ovpnCfg)
+
+	now := time.Now().UTC()
+	node := &db.Node{
+		ID:             id,
+		Name:           "Master-Node",
+		Host:           host,
+		AgentPort:      9443,
+		IsLocal:        true,
+		SSHUser:        "root",
+		SSHPort:        22,
+		AutoSpillover:  true,
+		TelegramAlerts: true,
+		Status:         "online",
+		AgentVersion:   "0.2.0",
+		LastSeenAt:     &now,
+		WGConfig:       wgJSON,
+		AWGConfig:      awgJSON,
+		OVPNConfig:     ovpnJSON,
+		BBRProfile:     "balanced",
+		QoSMode:        "cake",
+		ClientCertPEM:  string(certPEM),
+	}
+
+	if s.hub != nil {
+		if client, err := s.hub.ClientForNode(node); err == nil {
+			if bk, err := client.BackupKeys(ctx, &agentpb.BackupKeysRequest{NodeID: node.ID.String()}); err == nil && bk.OK {
+				if enc, err := crypto.EncryptString(s.masterKey, string(bk.KeysBundleJSON)); err == nil {
+					node.EncryptedKeysBackup = enc
+				}
+			}
+		}
+	}
+
+	if err := s.store.CreateNode(ctx, node); err != nil {
+		return nil, err
+	}
+	_ = s.store.UpsertNodeRoute(ctx, &db.NodeRoute{
+		NodeID:         node.ID,
+		ExitType:       "direct",
+		IranDirect:     true,
+		UDPViaOutbound: true,
+	})
+	return node, nil
+}

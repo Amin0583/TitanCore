@@ -51,8 +51,22 @@ func (s *Server) handleCreateOutbound(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rawTrim := strings.TrimSpace(req.RawConfig)
+	rawLow := strings.ToLower(rawTrim)
+	kindLow := strings.ToLower(strings.TrimSpace(req.Kind))
+	if kindLow == "" || kindLow == "proxy_uri" || kindLow == "proxy" {
+		switch {
+		case strings.HasPrefix(rawLow, "wireguard://"), strings.HasPrefix(rawLow, "wg://"),
+			strings.HasPrefix(rawLow, "amneziawg://"), strings.HasPrefix(rawLow, "awg://"),
+			strings.Contains(rawLow, "[interface]"):
+			kindLow = "wg"
+		case strings.Contains(rawLow, "\nremote ") || strings.HasPrefix(rawLow, "remote ") || strings.Contains(rawLow, "<ca>"):
+			kindLow = "ovpn"
+		}
+	}
+
 	var ob *db.Outbound
-	switch strings.ToLower(req.Kind) {
+	switch kindLow {
 	case "ovpn", "openvpn", "openvpn_client":
 		ob, err = s.routing.CreateOVPNOutbound(r.Context(), nodeID, req.Name, req.RawConfig, req.Username, req.Password, req.KillSwitch)
 	case "wg", "awg", "wg_client", "awg_client":
@@ -62,8 +76,8 @@ func (s *Server) handleCreateOutbound(w http.ResponseWriter, r *http.Request) {
 	case "direct", "blackhole":
 		ob = &db.Outbound{
 			NodeID:           nodeID,
-			Name:             firstNonEmptyStr(req.Name, strings.ToUpper(req.Kind)),
-			Type:             strings.ToLower(req.Kind),
+			Name:             firstNonEmptyStr(req.Name, strings.ToUpper(kindLow)),
+			Type:             kindLow,
 			ConfigJSON:       json.RawMessage(`{}`),
 			IsVisibleToUsers: true,
 		}

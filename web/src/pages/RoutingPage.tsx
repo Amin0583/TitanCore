@@ -19,6 +19,7 @@ import {
   AddressListRecord,
   ApiError,
   apiRequest,
+  getPanelBasePath,
   NodeRecord,
   NodeRouteRecord,
   OutboundPoolRecord,
@@ -224,7 +225,7 @@ export function RoutingPage({ lang }: { lang: Lang }) {
       fd.append('file', file);
       fd.append('kill_switch', 'true');
       const token = localStorage.getItem('titancore_token') || '';
-      const res = await fetch(`/api/v1/nodes/${selectedNodeId}/outbounds/import-zip`, {
+      const res = await fetch(`${getPanelBasePath()}/api/v1/nodes/${selectedNodeId}/outbounds/import-zip`, {
         method: 'POST',
         headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: fd,
@@ -542,21 +543,43 @@ export function RoutingPage({ lang }: { lang: Lang }) {
           <div className="md:col-span-4 flex flex-wrap items-center gap-2 border-t border-[var(--border-glass)]/50 pt-2">
             <span className="text-[var(--text-secondary)]">{t.rtDefaultTunnelLabel}</span>
             <select
-              value={route.exit_type === 'tunnel' ? (route.tunnel_id || '') : ''}
+              value={
+                route.exit_type === 'tunnel' && route.tunnel_id
+                  ? `tunnel:${route.tunnel_id}`
+                  : route.exit_type === 'outbound' && route.default_target_id
+                  ? `outbound:${route.default_target_id}`
+                  : route.exit_type === 'pool' && route.default_target_id
+                  ? `pool:${route.default_target_id}`
+                  : 'direct'
+              }
               onChange={(e) => {
-                const tid = e.target.value;
-                saveNodeRoute({
-                  ...route,
-                  exit_type: tid ? 'tunnel' : 'direct',
-                  tunnel_id: tid,
-                });
+                const v = e.target.value;
+                if (v.startsWith('tunnel:')) {
+                  saveNodeRoute({ ...route, exit_type: 'tunnel', tunnel_id: v.slice(7), default_target_id: undefined });
+                } else if (v.startsWith('outbound:')) {
+                  saveNodeRoute({ ...route, exit_type: 'outbound', default_target_id: v.slice(9), tunnel_id: '' });
+                } else if (v.startsWith('pool:')) {
+                  saveNodeRoute({ ...route, exit_type: 'pool', default_target_id: v.slice(5), tunnel_id: '' });
+                } else {
+                  saveNodeRoute({ ...route, exit_type: 'direct', default_target_id: undefined, tunnel_id: '' });
+                }
               }}
               className="rounded-lg border border-[var(--border-glass)] bg-[var(--bg-obsidian)]/80 px-2.5 py-1"
             >
-              <option value="">{t.rtDirectDefaultOpt}</option>
+              <option value="direct">{t.rtDirectDefaultOpt}</option>
+              {outbounds.map((ob) => (
+                <option key={ob.id} value={`outbound:${ob.id}`}>
+                  Outbound: {ob.name} ({ob.type})
+                </option>
+              ))}
+              {pools.map((pl) => (
+                <option key={pl.id} value={`pool:${pl.id}`}>
+                  Pool: {pl.name} ({pl.strategy})
+                </option>
+              ))}
               {tunnels.map((tun) => (
-                <option key={tun.id} value={tun.id}>
-                  {tun.name} ({tun.method})
+                <option key={tun.id} value={`tunnel:${tun.id}`}>
+                  Tunnel: {tun.name} ({tun.method})
                 </option>
               ))}
             </select>
@@ -774,8 +797,10 @@ export function RoutingPage({ lang }: { lang: Lang }) {
                 </div>
                 <button
                   onClick={async () => {
-                    await apiRequest(`/api/v1/pools/${p.id}`, { method: 'DELETE' });
-                    await loadNodeRouting(selectedNodeId);
+                    try {
+                      await apiRequest(`/api/v1/pools/${p.id}`, { method: 'DELETE' });
+                      await loadNodeRouting(selectedNodeId);
+                    } catch (e) { setErr(e instanceof Error ? e.message : 'Delete pool failed'); }
                   }}
                   className="text-rose-400"
                 >
@@ -827,7 +852,7 @@ export function RoutingPage({ lang }: { lang: Lang }) {
               {rules.map((r) => (
                 <div key={r.id} className="flex items-center justify-between rounded-xl bg-[var(--bg-obsidian)]/50 px-3 py-2">
                   <span>#{r.priority} · {r.name} → <strong className="text-[var(--accent-cyan)]">{r.target_type}</strong></span>
-                  <button onClick={async () => { await apiRequest(`/api/v1/routing-rules/${r.id}`, { method: 'DELETE' }); await loadNodeRouting(selectedNodeId); }} className="text-rose-400">
+                  <button onClick={async () => { try { await apiRequest(`/api/v1/routing-rules/${r.id}`, { method: 'DELETE' }); await loadNodeRouting(selectedNodeId); } catch (e) { setErr(e instanceof Error ? e.message : 'Delete rule failed'); } }} className="text-rose-400">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -906,7 +931,37 @@ export function RoutingPage({ lang }: { lang: Lang }) {
       {showAddOb && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <form onSubmit={handleCreateOutbound} className="w-full max-w-lg titan-hex-surface rounded-2xl p-6 space-y-3 text-xs">
-            <h3 className="text-base font-semibold">{t.rtAddObModalTitle}</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold">{t.rtAddObModalTitle}</h3>
+              <label className="cursor-pointer rounded-lg border border-[var(--accent-blue)]/40 px-2.5 py-1 text-[var(--accent-cyan)] hover:bg-[#00A3FF]/10">
+                <Upload className="h-3.5 w-3.5 inline me-1" />
+                {t.rtUploadConfigFileBtn}
+                <input
+                  type="file"
+                  accept=".ovpn,.conf,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const text = await f.text();
+                    const lower = f.name.toLowerCase();
+                    const detectedKind = lower.endsWith('.ovpn')
+                      ? 'ovpn'
+                      : text.includes('Jc') || text.includes('Jmin')
+                      ? 'awg'
+                      : lower.endsWith('.conf')
+                      ? 'wg'
+                      : obForm.kind;
+                    setObForm((prev) => ({
+                      ...prev,
+                      kind: detectedKind,
+                      name: prev.name || f.name.replace(/\.(ovpn|conf|txt)$/i, ''),
+                      raw_config: text,
+                    }));
+                  }}
+                />
+              </label>
+            </div>
             <div className="grid gap-2 md:grid-cols-2">
               <select value={obForm.kind} onChange={(e) => setObForm({ ...obForm, kind: e.target.value })} className="rounded-xl border border-[var(--border-glass)] bg-[var(--bg-obsidian)]/80 px-3 py-2">
                 <option value="ovpn">OpenVPN (.ovpn + route-nopull)</option>

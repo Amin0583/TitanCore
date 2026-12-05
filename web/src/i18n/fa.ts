@@ -521,4 +521,10 @@ export const fa: TranslationKeys = {
   secSecretLabel: 'کلید مخفی:',
   secSixDigitPh: 'کد ۶ رقمی',
   secKeyNamePh: 'نام کلید (مثال: ربات فروش)',
+  usersOutboundLabel: 'اوت‌باند / خروجی پیش‌فرض',
+  usersOutboundDirect: 'پیش‌فرض (خروجی مستقیم از خود سرور)',
+  usersCopySubTip: 'کپی لینک اشتراک',
+  usersOpenPortalTip: 'باز کردن پورتال اشتراک کاربر',
+  usersSubCreatedTitle: 'کاربر با موفقیت ساخته شد — لینک اشتراک:',
+  rtUploadConfigFileBtn: 'انتخاب فایل .ovpn / .conf',
 };

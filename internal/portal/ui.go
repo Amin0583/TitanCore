@@ -11,13 +11,13 @@ var portalPageTmpl = template.Must(template.New("portal").Parse(`<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>{{.Branding.BrandName}} — User Portal</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600&family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet" />
+  <title>{{.Branding.BrandName}} — پورتال اشتراک</title>
   <style>
     :root,[data-theme="dark"]{--bg:#040812;--card:rgba(10,19,38,.86);--border:rgba(0,163,255,.22);--blue:#00A3FF;--cyan:#00E5FF;--text:#E2E8F0;--muted:#94A3B8;}
     [data-theme="light"]{--bg:#F1F5F9;--card:rgba(255,255,255,.94);--border:rgba(2,132,199,.2);--blue:#0284C7;--cyan:#0EA5E9;--text:#0F172A;--muted:#475569;}
-    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:"Vazirmatn","Inter",sans-serif;background-image:radial-gradient(rgba(0,163,255,.15) 1px,transparent 1px);background-size:24px 24px}
-    .mono{font-family:"JetBrains Mono",monospace;direction:ltr;unicode-bidi:isolate}
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font-family:"Vazirmatn","IRANSans","Segoe UI",Tahoma,sans-serif;background-image:radial-gradient(rgba(0,163,255,.15) 1px,transparent 1px);background-size:24px 24px}
+    button,input{font-family:inherit}
+    .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;direction:ltr;unicode-bidi:isolate}
     .wrap{max-width:1040px;margin:0 auto;padding:24px 16px}
     .card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:20px;backdrop-filter:blur(14px);margin-bottom:16px}
     .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}

@@ -27,18 +27,32 @@
   --shadow-neon: 0 8px 24px rgba(2, 132, 199, 0.12);
 }
 
-html {
+html,
+body {
   background-color: var(--bg-obsidian);
   color: var(--text-primary);
-  font-family: "Vazirmatn", "Inter", system-ui, -apple-system, sans-serif;
+  font-family: "Vazirmatn", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-html[dir="ltr"] {
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+html[dir="ltr"],
+html[dir="ltr"] body {
   font-family: "Inter", "Vazirmatn", system-ui, -apple-system, sans-serif;
 }
 
+html[dir="rtl"] table th,
+html[dir="rtl"] table td {
+  letter-spacing: 0;
+}
+
 .font-mono-tech {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   direction: ltr;
   unicode-bidi: isolate;
 }

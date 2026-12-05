@@ -40,10 +40,15 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 }
 
 // secretPanelPathMiddleware hides the admin panel and API behind a configurable secret path.
-// Requests outside the configured prefix return 404 Not Found (except /healthz).
+// Requests outside the configured prefix return 404 Not Found (except /healthz, /sub/, ACME, and static assets).
 func (s *Server) secretPanelPathMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || strings.HasPrefix(r.URL.Path, "/internal/v1/portal/") || strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/") {
+		p := r.URL.Path
+		if p == "/healthz" ||
+			strings.HasPrefix(p, "/internal/v1/portal/") ||
+			strings.HasPrefix(p, "/.well-known/acme-challenge/") ||
+			(s.portalProxy != nil && strings.HasPrefix(p, "/sub/")) ||
+			(s.webDir != "" && (strings.HasPrefix(p, "/assets/") || p == "/icon.svg" || p == "/manifest.webmanifest" || p == "/favicon.ico")) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -53,8 +58,8 @@ func (s *Server) secretPanelPathMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/") {
-			trimmed := strings.TrimPrefix(r.URL.Path, prefix)
+		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+			trimmed := strings.TrimPrefix(p, prefix)
 			if trimmed == "" {
 				trimmed = "/"
 			}

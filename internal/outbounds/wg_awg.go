@@ -41,7 +41,8 @@ func ParseWGOrAWGClient(raw, idShort string, fwmark int) (WGOutboundConfig, stri
 	var err error
 
 	low := strings.ToLower(trimmed)
-	if strings.HasPrefix(low, "wireguard://") || strings.HasPrefix(low, "amneziawg://") {
+	if strings.HasPrefix(low, "wireguard://") || strings.HasPrefix(low, "wg://") ||
+		strings.HasPrefix(low, "amneziawg://") || strings.HasPrefix(low, "awg://") {
 		cfg, name, err = parseWGURI(trimmed)
 	} else {
 		cfg, err = parseWGQuickConf(trimmed)
@@ -97,6 +98,15 @@ func parseWGQuickConf(raw string) (WGOutboundConfig, error) {
 		}
 		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
 			section = strings.ToLower(strings.Trim(t, "[]"))
+			continue
+		}
+		if idx := strings.IndexByte(t, '#'); idx >= 0 {
+			t = strings.TrimSpace(t[:idx])
+		}
+		if idx := strings.IndexByte(t, ';'); idx >= 0 {
+			t = strings.TrimSpace(t[:idx])
+		}
+		if t == "" {
 			continue
 		}
 		eq := strings.IndexByte(t, '=')
@@ -182,7 +192,7 @@ func parseWGURI(raw string) (WGOutboundConfig, string, error) {
 		priv = q.Get("privatekey")
 	}
 	cfg := WGOutboundConfig{
-		IsAmnezia:    strings.EqualFold(u.Scheme, "amneziawg"),
+		IsAmnezia:    strings.EqualFold(u.Scheme, "amneziawg") || strings.EqualFold(u.Scheme, "awg"),
 		PrivateKey:   priv,
 		Address:      firstNonEmpty(q.Get("address"), q.Get("ip"), "10.0.0.2/32"),
 		DNS:          q.Get("dns"),

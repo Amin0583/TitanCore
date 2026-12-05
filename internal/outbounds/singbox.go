@@ -3,6 +3,7 @@ package outbounds
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/google/uuid"
@@ -382,12 +383,12 @@ func ExtractServerHostPort(ob db.Outbound) (string, int) {
 		return h, port
 	}
 	if ep, ok := m["endpoint"].(string); ok && ep != "" {
-		parts := strings.Split(ep, ":")
-		if len(parts) == 2 {
+		if h, pStr, err := net.SplitHostPort(ep); err == nil {
 			var p int
-			_, _ = fmt.Sscanf(parts[1], "%d", &p)
-			return parts[0], p
+			_, _ = fmt.Sscanf(pStr, "%d", &p)
+			return h, p
 		}
+		return ep, 51820
 	}
 	if rh, ok := m["remote_host"].(string); ok && rh != "" {
 		p := 1194

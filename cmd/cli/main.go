@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -21,11 +22,12 @@ import (
 )
 
 const (
-	GitHubRepo      = "Amin0583/TitanCore"
-	GitHubRepoURL   = "https://github.com/" + GitHubRepo + ".git"
-	ReleaseAPIBase  = "https://api.github.com/repos/" + GitHubRepo + "/releases"
-	DefaultCompose  = "/opt/titancore/deploy/docker-compose.yml"
-	DefaultInstall  = "/opt/titancore"
+	GitHubRepo     = "Amin0583/TitanCore"
+	GitHubRepoURL  = "https://github.com/" + GitHubRepo + ".git"
+	ReleaseAPIBase = "https://api.github.com/repos/" + GitHubRepo + "/releases"
+	DefaultCompose = "/opt/titancore/deploy/docker-compose.yml"
+	DefaultInstall = "/opt/titancore"
+	DefaultEnvFile = "/etc/titancore/titancore.env"
 )
 
 // Runner abstracts OS/Docker/systemd execution for zero-downtime management and Windows unit testing.
@@ -47,14 +49,51 @@ type CLIApp struct {
 }
 
 func main() {
+	loadEnvFileIfExists(DefaultEnvFile)
+	apiBase := strings.TrimSpace(os.Getenv("TITANCORE_API_URL"))
+	if apiBase == "" {
+		addr := strings.TrimSpace(os.Getenv("TITANCORE_ADDR"))
+		if strings.HasPrefix(addr, ":") {
+			apiBase = "http://127.0.0.1" + addr
+		} else if addr != "" {
+			apiBase = "http://" + addr
+		} else {
+			apiBase = "http://127.0.0.1:8080"
+		}
+	}
+
 	app := &CLIApp{
 		Runner:  osRunner{},
-		APIBase: envOr("TITANCORE_API_URL", "http://127.0.0.1:8080"),
+		APIBase: apiBase,
 		Stdout:  os.Stdout,
 	}
 	if err := app.Execute(context.Background(), os.Args[1:]); err != nil {
 		fmt.Fprintf(os.Stderr, "titancore error: %v\n", err)
 		os.Exit(1)
+	}
+}
+
+func loadEnvFileIfExists(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(line[:eq])
+		v := strings.Trim(strings.TrimSpace(line[eq+1:]), `"'`)
+		if os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
 	}
 }
 
@@ -74,10 +113,10 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 		fmt.Fprintln(c.Stdout, "  logs [service]       Stream/view logs for titancore-api / titancore-portal / titancore-agent")
 		fmt.Fprintln(c.Stdout, "  backup <out.tar.gz>  Create portable full backup archive")
 		fmt.Fprintln(c.Stdout, "  restore <file> <ip>  Restore backup and auto-rewrite Master IP")
-		fmt.Fprintln(c.Stdout, "  doctor               Verify DB, Redis, TLS, kernel BBR/TUN readiness")
-		fmt.Fprintln(c.Stdout, "  update [stable|beta] Zero-downtime control-plane update")
+		fmt.Fprintln(c.Stdout, "  doctor               Verify runtime, TLS, WireGuard, OpenVPN, sing-box, and BBR readiness")
+		fmt.Fprintln(c.Stdout, "  update [stable|beta] Zero-downtime control-plane update from GitHub Releases")
 		fmt.Fprintln(c.Stdout, "  restart              Zero-downtime restart of control plane ONLY (VPN tunnels untouched)")
-		fmt.Fprintln(c.Stdout, "  reset-password <u>   Reset admin password safely")
+		fmt.Fprintln(c.Stdout, "  reset-password <u> <p> Reset admin password safely")
 		fmt.Fprintln(c.Stdout, "  uninstall            Stop and remove TitanCore control plane services")
 		return nil
 	}
@@ -94,9 +133,13 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 			b, _ := io.ReadAll(resp.Body)
 			fmt.Fprintf(c.Stdout, "API Health: HTTP %d %s\n", resp.StatusCode, strings.TrimSpace(string(b)))
 		} else {
-			fmt.Fprintf(c.Stdout, "API unreachable (%v), checking systemd/docker...\n", err)
+			fmt.Fprintf(c.Stdout, "API check (%s): %v\n", c.APIBase, err)
 		}
-		out, _ := c.Runner.Run(ctx, "docker", "compose", "-f", "/opt/titancore/deploy/docker-compose.yml", "ps")
+		if out, err := c.Runner.Run(ctx, "systemctl", "status", "titancore-api", "titancore-portal", "--no-pager", "-n", "5"); err == nil && strings.TrimSpace(out) != "" {
+			fmt.Fprintln(c.Stdout, out)
+			return nil
+		}
+		out, _ := c.Runner.Run(ctx, "docker", "compose", "-f", DefaultCompose, "ps")
 		if strings.TrimSpace(out) != "" {
 			fmt.Fprintln(c.Stdout, out)
 		}
@@ -120,6 +163,9 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 		for _, svc := range services {
 			_, _ = c.Runner.Run(ctx, "systemctl", "restart", svc)
 		}
+		if _, err := os.Stat(DefaultCompose); err == nil {
+			_, _ = c.Runner.Run(ctx, "docker", "compose", "-f", DefaultCompose, "restart", "titancore-api", "titancore-portal", "titancore-web")
+		}
 		fmt.Fprintln(c.Stdout, "Zero-downtime control-plane restart complete (VPN data-plane tunnels untouched).")
 		return nil
 
@@ -129,21 +175,25 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 			channel = "beta"
 		}
 		targetTag := resolveLatestReleaseTag(ctx, channel)
-		_, _ = c.Runner.Run(ctx, "git", "-C", DefaultInstall, "remote", "set-url", "origin", GitHubRepoURL)
-		_, _ = c.Runner.Run(ctx, "git", "-C", DefaultInstall, "fetch", "--all", "--tags", "--prune")
-		if targetTag != "" && targetTag != "main" {
-			_, _ = c.Runner.Run(ctx, "git", "-C", DefaultInstall, "checkout", "-f", targetTag)
-		} else {
-			_, _ = c.Runner.Run(ctx, "git", "-C", DefaultInstall, "pull", "--ff-only", "origin", "main")
-		}
-		// Refresh prebuilt CLI/agent if Linux release assets exist for this tag
-		if targetTag != "" && runtime.GOOS == "linux" {
+		if runtime.GOOS == "linux" {
 			arch := runtime.GOARCH
-			dlURL := fmt.Sprintf("https://github.com/%s/releases/download/%s/titancore-linux-%s", GitHubRepo, targetTag, arch)
-			_, _ = c.Runner.Run(ctx, "curl", "-fsSL", dlURL, "-o", "/usr/local/bin/titancore.new")
+			dlBase := fmt.Sprintf("https://github.com/%s/releases/latest/download", GitHubRepo)
+			if targetTag != "" && targetTag != "main" {
+				dlBase = fmt.Sprintf("https://github.com/%s/releases/download/%s", GitHubRepo, targetTag)
+			}
+			_, _ = c.Runner.Run(ctx, "bash", "-c", fmt.Sprintf(
+				"mkdir -p /opt/titancore/bin /opt/titancore/web/dist && "+
+					"curl -fsSL '%s/titancore-api-linux-%s' -o /opt/titancore/bin/titancore-api.new && mv /opt/titancore/bin/titancore-api.new /opt/titancore/bin/titancore-api && chmod 755 /opt/titancore/bin/titancore-api && "+
+					"curl -fsSL '%s/titancore-portal-linux-%s' -o /opt/titancore/bin/titancore-portal.new && mv /opt/titancore/bin/titancore-portal.new /opt/titancore/bin/titancore-portal && chmod 755 /opt/titancore/bin/titancore-portal && "+
+					"curl -fsSL '%s/titancore-linux-%s' -o /usr/local/bin/titancore.new && mv /usr/local/bin/titancore.new /usr/local/bin/titancore && chmod 755 /usr/local/bin/titancore && "+
+					"(curl -fsSL '%s/titancore-web-dist.tar.gz' -o /tmp/tc-web.tar.gz && tar -xzf /tmp/tc-web.tar.gz -C /opt/titancore/web && rm -f /tmp/tc-web.tar.gz || true)",
+				dlBase, arch, dlBase, arch, dlBase, arch, dlBase,
+			))
+			_, _ = c.Runner.Run(ctx, "systemctl", "restart", "titancore-portal", "titancore-api")
+		} else {
+			_, _ = c.Runner.Run(ctx, "git", "-C", DefaultInstall, "remote", "set-url", "origin", GitHubRepoURL)
+			_, _ = c.Runner.Run(ctx, "git", "-C", DefaultInstall, "fetch", "--all", "--tags", "--prune")
 		}
-		// RULES: Update control-plane containers ONLY; active VPN data plane remains connected.
-		_, _ = c.Runner.Run(ctx, "docker", "compose", "-f", DefaultCompose, "up", "-d", "--no-deps", "--build", "titancore-api", "titancore-portal", "titancore-web")
 		fmt.Fprintf(c.Stdout, "Updated TitanCore (%s) control plane on channel=%s (target=%s) without dropping active VPN connections.\n", GitHubRepo, channel, targetTag)
 		return nil
 
@@ -196,7 +246,9 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 			bin  string
 			args []string
 		}{
-			{"Docker", "docker", []string{"--version"}},
+			{"Systemd", "systemctl", []string{"--version"}},
+			{"Curl", "curl", []string{"--version"}},
+			{"OpenSSL", "openssl", []string{"version"}},
 			{"WireGuard", "wg", []string{"--version"}},
 			{"OpenVPN", "openvpn", []string{"--version"}},
 			{"sing-box", "sing-box", []string{"version"}},
@@ -205,7 +257,7 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 			_, err := c.Runner.Run(ctx, ck.bin, ck.args...)
 			state := "OK"
 			if err != nil {
-				state = "MISSING/WARN"
+				state = "OPTIONAL/NOT INSTALLED"
 			}
 			fmt.Fprintf(c.Stdout, "[doctor] %-12s : %s\n", ck.name, state)
 		}
@@ -236,6 +288,9 @@ func (c *CLIApp) Execute(ctx context.Context, args []string) error {
 	case "uninstall":
 		for _, svc := range []string{"titancore-web", "titancore-portal", "titancore-api", "titancore-agent"} {
 			_, _ = c.Runner.Run(ctx, "systemctl", "disable", "--now", svc)
+		}
+		if _, err := os.Stat(DefaultCompose); err == nil {
+			_, _ = c.Runner.Run(ctx, "docker", "compose", "-f", DefaultCompose, "down")
 		}
 		fmt.Fprintln(c.Stdout, "TitanCore services disabled cleanly.")
 		return nil
@@ -297,6 +352,11 @@ func openCLIStore(ctx context.Context, cfg config.Config) db.Store {
 	if !cfg.DevInMemory && cfg.PostgresDSN != "" {
 		if pg, err := db.NewPostgresStore(ctx, cfg.PostgresDSN); err == nil {
 			return pg
+		}
+	}
+	if !cfg.DevInMemory && cfg.StateFile != "" {
+		if fs, err := db.NewFileBackedStore(cfg.StateFile); err == nil {
+			return fs
 		}
 	}
 	return db.NewMemoryStore()
