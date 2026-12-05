@@ -1,4 +1,4 @@
-﻿name: Release TitanCore
+name: Release TitanCore
 
 on:
 push:
